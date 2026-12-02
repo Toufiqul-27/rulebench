@@ -1,0 +1,10 @@
+name: Bug Report
+description: Report a lint, worktree runner, or scorecard bug
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+    validations:
+      required: true

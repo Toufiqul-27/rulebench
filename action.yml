@@ -1,0 +1,18 @@
+name: 'RuleBench Hygiene Audit'
+description: 'Audit CLAUDE.md, AGENTS.md, and SKILL.md files for token bloat, contradictions, and stale file paths on every PR.'
+author: 'Mustafa Babayev'
+branding:
+  icon: 'check-circle'
+  color: 'green'
+inputs:
+  fail-under:
+    description: 'Fail the workflow if any agent rule file scores below this hygiene score (0-100)'
+    required: false
+    default: '70'
+runs:
+  using: 'composite'
+  steps:
+    - name: Audit Agent Rule Files
+      shell: bash
+      run: |
+        npx -y rulebench@latest lint --fail-under "${{ inputs.fail-under }}" | tee -a "$GITHUB_STEP_SUMMARY"

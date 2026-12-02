@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>rulebench — Live CLAUDE.md / AGENTS.md Linter &amp; A/B Scorecard Lab</title>
+<meta name="description" content="Audit CLAUDE.md, AGENTS.md, and SKILL.md rules for token bloat and contradictions, and A/B benchmark them across isolated git worktrees."/>
+<style>
+  :root { --bg:#0b0f17; --panel:#121824; --card:#172030; --line:#27344b; --ink:#f3f6fb; --muted:#91a0ba; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --cyan:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; }
+  .mono { font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace; }
+  .wrap { max-width:1180px; margin:0 auto; padding:28px 20px 56px; }
+  .hero { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:18px; margin-bottom:22px; }
+  .badge { display:inline-flex; align-items:center; gap:7px; padding:5px 12px; border-radius:999px; background:#12241c; border:1px solid #1e4b35; font-size:12px; font-weight:700; color:#bbf7d0; }
+  .badge i { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; }
+  h1 { margin:10px 0 6px; font-size:clamp(30px,4.5vw,44px); letter-spacing:-.03em; line-height:1.05; }
+  .lead { margin:0; color:var(--muted); max-width:650px; font-size:16px; line-height:1.5; }
+  .cmd { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .btn { appearance:none; border:1px solid #32425c; background:#1e293b; color:#fff; border-radius:9px; padding:7px 12px; font-size:12px; font-weight:700; cursor:pointer; text-decoration:none; }
+  .btn.primary { background:#16a34a; border-color:#16a34a; }
+
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:20px; }
+  @media (max-width:860px){ .grid { grid-template-columns:1fr; } }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .hd { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11px; font-weight:800; letter-spacing:.1em; color:var(--muted); text-transform:uppercase; }
+  textarea { width:100%; min-height:270px; resize:vertical; background:#090d14; color:#e2e8f0; border:1px solid var(--line); border-radius:12px; padding:12px; font-size:13px; line-height:1.55; }
+  .preset-row { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { appearance:none; border:1px solid var(--line); background:var(--bg); color:var(--muted); border-radius:999px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer; }
+  .chip.on { background:var(--green); border-color:var(--green); color:#052e16; }
+
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px; }
+  .kv { font-size:26px; font-weight:800; margin-top:4px; }
+  .grade-A, .grade-B { color:var(--green); }
+  .grade-C { color:var(--amber); }
+  .grade-D, .grade-F { color:var(--red); }
+
+  .findings { display:flex; flex-direction:column; gap:8px; max-height:210px; overflow:auto; }
+  .fitem { padding:10px 12px; background:#0c111b; border:1px solid var(--line); border-left:3px solid var(--amber); border-radius:10px; font-size:12px; }
+  .fitem.error { border-left-color:var(--red); }
+  .fitem.info { border-left-color:var(--cyan); }
+  .fitem .sug { color:var(--muted); margin-top:4px; }
+
+  .ab-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  @media (max-width:860px){ .ab-grid { grid-template-columns:1fr; } }
+  .ab-card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .verdict { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:800; }
+  .verdict.keep { background:rgba(34,197,94,.18); color:#4ade80; border:1px solid #22c55e; }
+  .verdict.drop { background:rgba(239,68,68,.18); color:#f87171; border:1px solid #ef4444; }
+  .verdict.prune { background:rgba(245,158,11,.18); color:#fbbf24; border:1px solid #f59e0b; }
+  .bar { height:8px; background:#0b0f17; border-radius:99px; overflow:hidden; margin:6px 0 10px; border:1px solid var(--line); }
+  .bfill { height:100%; background:var(--green); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <span class="badge"><i></i> Live Browser Rule Auditor · Zero Dependencies · Isolated Git Worktree A/B Engine</span>
+        <h1>rulebench</h1>
+        <p class="lead">Paste any <code class="mono">CLAUDE.md</code>, <code class="mono">AGENTS.md</code>, or <code class="mono">SKILL.md</code> below to audit its startup token tax, contradictions, and vague filler instantly — then prove RuleLift locally with isolated git worktrees.</p>
+      </div>
+      <div class="cmd">
+        <code class="mono" style="font-size:15px;font-weight:700;">npx rulebench lint</code>
+        <button class="btn primary" id="copyBtn" type="button">Copy</button>
+        <a class="btn" href="https://github.com/musbabaff/rulebench" target="_blank" rel="noreferrer">GitHub ★</a>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="box">
+        <div class="hd">
+          <span>Paste CLAUDE.md / AGENTS.md / SKILL.md</span>
+          <div class="preset-row">
+            <button class="chip on" data-p="messy" type="button">Messy Example</button>
+            <button class="chip" data-p="lean" type="button">Lean Grade A</button>
+            <button class="chip" data-p="bloated" type="button">Bloated (Bloat Demo)</button>
+          </div>
+        </div>
+        <textarea id="editor" class="mono" spellcheck="false"></textarea>
+      </div>
+
+      <div class="box">
+        <div class="hd"><span>Live Hygiene &amp; Token Budget Audit</span><span class="mono" id="statusTag">Client-side · Zero upload</span></div>
+        <div class="kpis">
+          <div class="kpi"><div class="hd">Grade</div><div class="kv mono grade-A" id="kGrade">A</div></div>
+          <div class="kpi"><div class="hd">Score</div><div class="kv mono" id="kScore">100</div></div>
+          <div class="kpi"><div class="hd">Est. Tokens</div><div class="kv mono" id="kTok">0</div></div>
+          <div class="kpi"><div class="hd">Lines</div><div class="kv mono" id="kLines">0</div></div>
+        </div>
+        <div class="hd"><span>Actionable Findings (<span id="fCount">0</span>)</span></div>
+        <div class="findings" id="findings"></div>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="hd"><span>Sample Isolated Git Worktree A/B Benchmarks</span><span class="mono">npx rulebench run --svg card.svg</span></div>
+      <div class="ab-grid">
+        <div class="ab-card">
+          <div class="hd"><span>Experiment 01</span><span class="verdict keep">KEEP RULE (+82)</span></div>
+          <h3 style="margin:8px 0 4px;">Lean 110-line CLAUDE.md</h3>
+          <div class="mono" style="font-size:12px;color:var(--muted);">Pass rate: 50% → 100% (+50pp)</div>
+          <div class="bar"><div class="bfill" style="width:100%"></div></div>
+          <div class="mono" style="font-size:12px;color:#38bdf8;">Tokens: -34.3% · Latency: -32.1% · 0 scope violations</div>
+        </div>
+        <div class="ab-card">
+          <div class="hd"><span>Experiment 02</span><span class="verdict drop">REGRESSES — DROP (-48)</span></div>
+          <h3 style="margin:8px 0 4px;">620-line "Junk Drawer" Rules</h3>
+          <div class="mono" style="font-size:12px;color:var(--muted);">Pass rate: 75% → 50% (-25pp)</div>
+          <div class="bar"><div class="bfill" style="width:50%;background:var(--red)"></div></div>
+          <div class="mono" style="font-size:12px;color:#f87171;">Tokens: +64.8% · Conflicting tab/space rules caused churn</div>
+        </div>
+        <div class="ab-card">
+          <div class="hd"><span>Experiment 03</span><span class="verdict prune">NEUTRAL / PRUNE (+2)</span></div>
+          <h3 style="margin:8px 0 4px;">Vague Style Guidelines Only</h3>
+          <div class="mono" style="font-size:12px;color:var(--muted);">Pass rate: 75% → 75% (0pp)</div>
+          <div class="bar"><div class="bfill" style="width:75%;background:var(--amber)"></div></div>
+          <div class="mono" style="font-size:12px;color:#fbbf24;">Tokens: +11.4% · Zero measurable lift — prune it</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function() {
+  var PRESETS = {
+    messy: [
+      '# Team CLAUDE.md',
+      '- Always use tabs for indentation.',
+      '- Indent with 2 spaces in TypeScript files.',
+      '- Never mock external APIs in unit tests.',
+      '- Always mock network calls so tests stay fast.',
+      '- Write clean code and follow best practices.',
+      '- Ensure high quality and be careful not to break production.',
+      '- Always keep pull requests small and focused on one task.',
+      '- Always keep pull requests small and focused on one task.'
+    ].join('\n'),
+    lean: [
+      '# Project Agent Rules',
+      '- Run `pnpm verify` (typecheck + unit tests) before committing.',
+      '- Keep zero runtime dependencies in `package.json`.',
+      '- Never commit secrets, tokens, or `.env` files.',
+      '- Keep commits small and use Conventional Commits.'
+    ].join('\n'),
+    bloated: Array.from({ length: 190 }, function(_, i) {
+      return '- Legacy rule #' + (i + 1) + ': remember to keep handler ' + i + ' compatible with old v1 payload structures and check edge cases carefully.';
+    }).join('\n')
+  };
+
+  var CONTRADICTIONS = [
+    ['Indentation style', /\b(use|prefer|always)\s+tabs\b/i, /\b(use|prefer|always|indent\s+with)\s+\d*\s*spaces\b/i],
+    ['Mocking policy', /\b(never|do\s+not|don't|avoid)\s+mock/i, /\b(always|must)\s+mock/i],
+    ['Comments policy', /\b(never|do\s+not|don't|no)\s+(add|write)\s+comments\b/i, /\b(always|must)\s+(add|write|comment\s+every)/i],
+    ['Package manager', /\b(only|always)\s+use\s+pnpm\b/i, /\b(only|always)\s+use\s+(npm|yarn|bun)\b/i]
+  ];
+  var VAGUE = [
+    [/\bwrite\s+clean\s+(and\s+maintainable\s+)?code\b/i, 'write clean code'],
+    [/\bfollow\s+(industry\s+)?best\s+practices\b/i, 'follow best practices'],
+    [/\bbe\s+careful\s+not\s+to\s+break\b/i, 'be careful not to break'],
+    [/\bensure\s+high\s+quality\b/i, 'ensure high quality']
+  ];
+
+  function analyze(text) {
+    var lines = text.split(/\r?\n/);
+    var words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    var tok = Math.max(Math.round(words * 1.33), Math.round(text.length / 3.8));
+    var findings = [];
+
+    if (tok > 3000 || lines.length > 260) {
+      findings.push({ sev:'error', line:1, id:'context-bloat-severe', msg:'~' + tok + ' tokens (' + lines.length + ' lines) injected on every turn.', sug:'Trim under 150 lines and move deep specs to on-demand SKILL.md docs.' });
+    } else if (tok > 1600 || lines.length > 160) {
+      findings.push({ sev:'warn', line:1, id:'context-bloat-warn', msg:'Heavy rule file (~' + tok + ' tokens, ' + lines.length + ' lines).', sug:'Move task-specific guidance out of root CLAUDE.md.' });
+    }
+
+    CONTRADICTIONS.forEach(function(pair) {
+      var a = -1, b = -1;
+      lines.forEach(function(l, idx) {
+        if (a === -1 && pair[1].test(l)) a = idx + 1;
+        if (b === -1 && pair[2].test(l)) b = idx + 1;
+      });
+      if (a !== -1 && b !== -1) {
+        findings.push({ sev:'error', line:b, id:'contradictory-rule', msg:'Contradictory ' + pair[0] + ': line ' + a + ' conflicts with line ' + b + '.', sug:'Remove one of the conflicting instructions.' });
+      }
+    });
+
+    var seen = {};
+    lines.forEach(function(l, idx) {
+      var m = l.trim().match(/^[-*]\s+(.+)$/);
+      if (m && m[1].length >= 20) {
+        var norm = m[1].toLowerCase().replace(/\s+/g, ' ');
+        if (seen[norm]) findings.push({ sev:'warn', line:idx + 1, id:'duplicate-instruction', msg:'Duplicates line ' + seen[norm] + '.', sug:'Delete repeated instruction to save startup tokens.' });
+        else seen[norm] = idx + 1;
+      }
+      VAGUE.forEach(function(v) {
+        if (v[0].test(l)) findings.push({ sev:'info', line:idx + 1, id:'vague-filler', msg:'Vague filler ("' + v[1] + '") lacks verifiable criteria.', sug:'Replace with a concrete command or measurable rule.' });
+      });
+    });
+
+    if (!/\b(test|verify|lint|typecheck|pytest|cargo\s+test|go\s+test)\b/i.test(text) && lines.length >= 5) {
+      findings.push({ sev:'info', line:1, id:'missing-verify-command', msg:'No executable test/verify command specified.', sug:'Tell agents the exact command to verify changes before finishing.' });
+    }
+
+    var pen = 0;
+    findings.forEach(function(f){ pen += f.sev === 'error' ? 22 : (f.sev === 'warn' ? 10 : 4); });
+    var score = Math.max(0, Math.min(100, 100 - pen));
+    var grade = score >= 90 ? 'A' : (score >= 80 ? 'B' : (score >= 68 ? 'C' : (score >= 50 ? 'D' : 'F')));
+
+    document.getElementById('kGrade').textContent = grade;
+    document.getElementById('kGrade').className = 'kv mono grade-' + grade;
+    document.getElementById('kScore').textContent = score + '/100';
+    document.getElementById('kTok').textContent = '~' + tok;
+    document.getElementById('kLines').textContent = String(lines.length);
+    document.getElementById('fCount').textContent = String(findings.length);
+    document.getElementById('findings').innerHTML = findings.length
+      ? findings.map(function(f){
+          return '<div class="fitem ' + f.sev + '"><strong class="mono">[' + f.sev.toUpperCase() + ' L' + f.line + '] ' + f.id + '</strong><div>' + f.msg + '</div><div class="sug">' + f.sug + '</div></div>';
+        }).join('')
+      : '<div class="fitem" style="border-left-color:#22c55e;"><strong>✔ Clean, lean, verifiable rule file!</strong><div class="sug">Zero contradictions, duplicates, or context bloat detected.</div></div>';
+  }
+
+  var ed = document.getElementById('editor');
+  ed.value = PRESETS.messy;
+  ed.addEventListener('input', function(){ analyze(ed.value); });
+  document.querySelectorAll('.chip[data-p]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.chip[data-p]').forEach(function(b){ b.classList.remove('on'); });
+      btn.classList.add('on');
+      ed.value = PRESETS[btn.getAttribute('data-p')];
+      analyze(ed.value);
+    });
+  });
+  document.getElementById('copyBtn').addEventListener('click', function() {
+    navigator.clipboard && navigator.clipboard.writeText('npx rulebench lint');
+    this.textContent = 'Copied!';
+    setTimeout(function(){ document.getElementById('copyBtn').textContent = 'Copy'; }, 1400);
+  });
+
+  analyze(ed.value);
+})();
+</script>
+</body>
+</html>

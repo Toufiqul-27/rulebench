@@ -1,0 +1,10 @@
+name: Lint Rule or Agent Parser Request
+description: Suggest a new rule hygiene check or agent CLI token parser
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
