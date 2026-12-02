@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: musbabaff/rulebench@v0.1.0
+      - uses: musbabaff/rulebench@v0.1.1
         with:
           fail-under: '80'
 ```
